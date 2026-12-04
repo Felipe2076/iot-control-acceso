@@ -1,0 +1,9 @@
+# App Android: HTTPS con certificado automático (Let's Encrypt). sslip.io resuelve este nombre a la IP elástica.
+54-174-193-48.sslip.io {
+	reverse_proxy 127.0.0.1:3000
+}
+
+# NodeMCU: HTTP por IP (el ESP8266 no maneja bien TLS). Su clave solo permite informar lecturas y estado.
+http://54.174.193.48 {
+	reverse_proxy 127.0.0.1:3000
+}

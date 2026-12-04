@@ -1,0 +1,18 @@
+[Unit]
+Description=API IoT condominio
+After=network.target mysql.service
+Requires=mysql.service
+
+[Service]
+User=iotapi
+WorkingDirectory=/opt/iot-api
+EnvironmentFile=/etc/iot-api.env
+ExecStart=/usr/bin/node server.js
+Restart=always
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

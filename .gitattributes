@@ -1,0 +1,4 @@
+# Los scripts de shell deben quedar con saltos de línea Linux para funcionar en el servidor y en Git Bash.
+*.sh     text eol=lf
+gradlew  text eol=lf
+*.bat    text eol=crlf

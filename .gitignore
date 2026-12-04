@@ -1,0 +1,20 @@
+# Datos privados: nunca al repo
+nodemcu_acceso/config.h
+*.pem
+*.env
+
+# Android / Gradle
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+android-app/.idea/
+*.apk
+*.iml
+
+# Node
+node_modules/
+
+# graphify / varios
+graphify-out/
+.DS_Store

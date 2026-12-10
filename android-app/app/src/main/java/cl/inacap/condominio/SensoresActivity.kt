@@ -57,7 +57,7 @@ class SensoresActivity : Activity() {
         }
     }
 
-    // Paso 1: UID (lo muestra el Monitor Serie del NodeMCU). Paso 2: tipo. Paso 3: residente dueño.
+    // Paso 1: UID (lo muestra el Monitor Serie del NodeMCU). Paso 2: tipo. Paso 3: dueño. Paso 4: estado inicial (lo pide el PDF).
     private fun registrar() {
         formulario("Registrar sensor", listOf(Campo("Código UID (ej. A3:1F:09:7C)"))) { (uid) ->
             if (uid.isBlank()) { toast("Ingresa el UID"); return@formulario }
@@ -68,11 +68,14 @@ class SensoresActivity : Activity() {
                         val us = r.arr()
                         val nombres = (0 until us.length()).map { us.getJSONObject(it).getString("nombre") }
                         elegir("¿De quién es?", nombres) { u ->
-                            val cuerpo = JSONObject()
-                                .put("codigo_sensor", uid.trim())
-                                .put("tipo", tipos[t])
-                                .put("id_usuario", us.getJSONObject(u).getInt("id_usuario"))
-                            Api.llamar("POST", "/sensores", cuerpo) { r2 -> siOk(r2) { toast("Sensor registrado"); cargar() } }
+                            elegir("Estado inicial", ESTADOS) { e ->
+                                val cuerpo = JSONObject()
+                                    .put("codigo_sensor", uid.trim())
+                                    .put("tipo", tipos[t])
+                                    .put("id_usuario", us.getJSONObject(u).getInt("id_usuario"))
+                                    .put("estado", ESTADOS[e])
+                                Api.llamar("POST", "/sensores", cuerpo) { r2 -> siOk(r2) { toast("Sensor registrado"); cargar() } }
+                            }
                         }
                     }
                 }

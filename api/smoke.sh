@@ -2,6 +2,7 @@
 # Prueba de humo de la API: comprueba las reglas de acceso contra el servidor real.
 # Uso (desde Git Bash):  bash api/smoke.sh   [BASE=https://... KEY=~/.ssh/iot-eval4.pem]
 # Crea datos de prueba (*@test.local, depto ZZ-999) y los borra al final. No toca otros datos.
+# Desenchufa el NodeMCU antes: si está en línea se lleva los comandos ABRIR/CERRAR y las pruebas de sync fallan.
 set -u
 BASE=${BASE:-https://54-174-193-48.sslip.io}   # el NodeMCU usa http://54.174.193.48: BASE=http://54.174.193.48 bash api/smoke.sh
 KEY=${KEY:-~/.ssh/iot-eval4.pem}
@@ -11,7 +12,7 @@ FALLOS=0
 
 limpiar() {
   $SSH "sudo mysql condominio -e \"
-    DELETE FROM eventos_acceso WHERE codigo_leido IN ('A3:1F:09:7C','FF:FF:FF:FF');
+    DELETE FROM eventos_acceso WHERE codigo_leido IN ('A3:1F:09:7C','FF:FF:FF:FF','B4:2E:00:11');
     DELETE FROM usuarios WHERE email LIKE '%@test.local';
     DELETE FROM departamentos WHERE torre='ZZ' AND numero='999';
     UPDATE barrera SET comando='NINGUNO', estado='CERRADA' WHERE id=1;\"" >/dev/null
@@ -44,8 +45,30 @@ SID=$(sed -E 's/.*"id_sensor":([0-9]+).*/\1/' /tmp/smoke_r)
 esperar "UID duplicado"              409 "$(req -X POST $BASE/sensores -H "$A" -H "$J" -d '{"codigo_sensor":"A31F097C","tipo":"LLAVERO"}')"
 esperar "UID inválido"               400 "$(req -X POST $BASE/sensores -H "$A" -H "$J" -d '{"codigo_sensor":"zz;DROP","tipo":"TARJETA"}')"
 
-esperar "tarjeta válida abre"        200 "$(req -X POST $BASE/dispositivo/acceso -H "$J" -H "X-Device-Key: $DK" -d '{"uid":"A3:1F:09:7C"}')" '"permitido":true'
+# Login con tarjeta: la app espera y la pasada por el lector la resuelve.
+ACC() { req -X POST $BASE/dispositivo/acceso -H "$J" -H "X-Device-Key: $DK" -d "{\"uid\":\"$1\"}" >/dev/null; }
+ESPERA() { req -X POST $BASE/login/tarjeta -H "$J" -d "{\"email\":\"$1\"}" >/dev/null; sed -E 's/.*"id":"([0-9a-f]+)".*/\1/' /tmp/smoke_r; }
+esperar "login tarjeta: abre espera" 201 "$(req -X POST $BASE/login/tarjeta -H "$J" -d '{"email":"prueba-admin@test.local"}')" '"id"'
+LT=$(sed -E 's/.*"id":"([0-9a-f]+)".*/\1/' /tmp/smoke_r)
+esperar "login tarjeta: esperando"   200 "$(req $BASE/login/tarjeta/$LT)" '"ESPERANDO"'
+ACC A3:1F:09:7C
+esperar "login tarjeta: entra"       200 "$(req $BASE/login/tarjeta/$LT)" '"estado":"OK","token"'
+esperar "login tarjeta: un solo uso" 404 "$(req $BASE/login/tarjeta/$LT)"
+esperar "login tarjeta: id inválido" 404 "$(req $BASE/login/tarjeta/xyz)"
+req -X POST $BASE/sensores -H "$A" -H "$J" -d '{"codigo_sensor":"B4:2E:00:11","tipo":"LLAVERO"}' >/dev/null
+LL=$(sed -E 's/.*"id_sensor":([0-9]+).*/\1/' /tmp/smoke_r)
+req -X PUT $BASE/sensores/$LL -H "$A" -H "$J" -d '{"estado":"BLOQUEADO"}' >/dev/null
+LT=$(ESPERA prueba-admin@test.local); ACC B4:2E:00:11
+esperar "login llavero: denegado"    200 "$(req $BASE/login/tarjeta/$LT)" '"DENEGADO","tipo":"LLAVERO"'
+LT=$(ESPERA prueba-oper@test.local); ACC A3:1F:09:7C
+esperar "tarjeta ajena no da sesión" 200 "$(req $BASE/login/tarjeta/$LT)" '"ESPERANDO"'
+LT=$(ESPERA nadie@test.local)
+esperar "email inexistente: igual id" 200 "$(req $BASE/login/tarjeta/$LT)" '"ESPERANDO"'
+
+esperar "tarjeta válida abre"        200 "$(req -X POST $BASE/dispositivo/acceso -H "$J" -H "X-Device-Key: $DK" -d '{"uid":"A3:1F:09:7C"}')" '"permitido":true,"tipo":"TARJETA"'
 esperar "tarjeta desconocida"        200 "$(req -X POST $BASE/dispositivo/acceso -H "$J" -H "X-Device-Key: $DK" -d '{"uid":"FF:FF:FF:FF"}')" '"permitido":false'
+esperar "app ve el rechazo (desde 0)" 200 "$(req "$BASE/eventos?desde_id=0" -H "$A")" '"FF:FF:FF:FF"'
+esperar "desde_id inválido"          400 "$(req "$BASE/eventos?desde_id=-1" -H "$A")"
 esperar "marcar perdida"             200 "$(req -X PUT $BASE/sensores/$SID -H "$A" -H "$J" -d '{"estado":"PERDIDO"}')"
 esperar "tarjeta perdida no abre"    200 "$(req -X POST $BASE/dispositivo/acceso -H "$J" -H "X-Device-Key: $DK" -d '{"uid":"A3:1F:09:7C"}')" '"permitido":false'
 

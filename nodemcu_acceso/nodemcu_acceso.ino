@@ -97,14 +97,17 @@ void revisarTarjeta() {
   ultimoUid = uid;
   ultimoUidEn = millis();
 
-  Serial.println("Tarjeta: " + uid);
   String r = post("/dispositivo/acceso", "{\"uid\":\"" + uid + "\"}");
+  // El lector no distingue tarjeta de llavero: el tipo lo dice la base de datos (null = no registrado).
+  String tipo = r.indexOf("\"tipo\":\"LLAVERO\"") >= 0 ? "Llavero"
+              : r.indexOf("\"tipo\":\"TARJETA\"") >= 0 ? "Tarjeta"
+              : "Sensor no registrado";
   // Si la API no responde se niega el acceso (falla cerrada).
   if (r.indexOf("\"permitido\":true") >= 0) {
-    Serial.println("Acceso PERMITIDO");
+    Serial.println(tipo + " " + uid + " -> Acceso PERMITIDO");
     abrir(true);
   } else {
-    Serial.println(r.length() ? "Acceso DENEGADO" : "Sin respuesta de la API: DENEGADO");
+    Serial.println(r.length() ? tipo + " " + uid + " -> Acceso DENEGADO" : "Sensor " + uid + " -> Sin respuesta de la API: DENEGADO");
     denegar();
   }
 }

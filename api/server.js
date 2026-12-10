@@ -108,24 +108,78 @@ app.post('/login', limitarLogin, async (req, res) => {
   if (!u || !(await bcrypt.compare(pass, u.password_hash))) fail(401, 'Email o contraseña incorrectos');
   if (u.estado !== 'ACTIVO') fail(403, `Usuario ${u.estado.toLowerCase()}`);
   intentos.delete(`${req.ip}|${correo}`);
-  res.json({
-    token: jwt.sign({ id: u.id_usuario }, JWT_SECRET, { expiresIn: '8h' }),
-    usuario: { id: u.id_usuario, nombre: u.nombre, rol: u.rol, id_departamento: u.id_departamento },
-  });
+  res.json(sesion(u));
 });
+
+const sesion = (u) => ({
+  token: jwt.sign({ id: u.id_usuario }, JWT_SECRET, { expiresIn: '8h' }),
+  usuario: { id: u.id_usuario, nombre: u.nombre, rol: u.rol, id_departamento: u.id_departamento },
+});
+
+// --- Login con tarjeta en el lector ---
+// La app abre una espera para su email; la siguiente pasada por el lector de un sensor de ESE usuario la resuelve:
+// sensor ACTIVO (tarjeta) -> sesión; sensor bloqueado (llavero) -> denegado. Atar la espera al dueño del sensor
+// impide que alguien abra una espera y se quede con la sesión de otra persona que pasa su tarjeta.
+// shortcut: esperas en memoria (se pierden al reiniciar la API); basta para una sola instancia.
+const esperas = new Map();  // id -> { idUsuario, clave, vence, estado, tipo, uid }
+const T_ESPERA = 60e3;
+
+app.post('/login/tarjeta', limitarLogin, async (req, res) => {
+  const correo = email(req.body?.email);
+  const [[u]] = await db.query("SELECT id_usuario FROM usuarios WHERE email = ? AND estado = 'ACTIVO'", [correo]);
+  const now = Date.now();
+  for (const [k, e] of esperas) {
+    // Solo la espera más nueva de cada usuario recibe la tarjeta.
+    if (e.vence < now || (u && e.idUsuario === u.id_usuario)) esperas.delete(k);
+  }
+  if (esperas.size > 1000) fail(503, 'Demasiadas esperas, intenta en un minuto');
+  // Si el email no existe igual se entrega un id (que nunca se resuelve): así no se puede averiguar qué emails existen.
+  const id = crypto.randomBytes(16).toString('hex');
+  esperas.set(id, { idUsuario: u?.id_usuario ?? null, clave: `${req.ip}|${correo}`, vence: now + T_ESPERA, estado: 'ESPERANDO' });
+  res.status(201).json({ id, segundos: T_ESPERA / 1000 });
+});
+
+app.get('/login/tarjeta/:id', async (req, res) => {
+  const id = String(req.params.id);
+  const e = /^[0-9a-f]{32}$/.test(id) ? esperas.get(id) : undefined;
+  if (!e || (e.estado === 'ESPERANDO' && e.vence < Date.now())) {
+    esperas.delete(id);
+    fail(404, 'No se pasó ninguna tarjeta a tiempo, intenta de nuevo');
+  }
+  if (e.estado === 'ESPERANDO') return res.json({ estado: 'ESPERANDO' });
+  esperas.delete(id);  // un solo uso
+  if (e.estado === 'DENEGADO') return res.json({ estado: 'DENEGADO', tipo: e.tipo, uid: e.uid });
+  const [[u]] = await db.query(
+    "SELECT id_usuario, id_departamento, nombre, rol FROM usuarios WHERE id_usuario = ? AND estado = 'ACTIVO'", [e.idUsuario]);
+  if (!u) fail(403, 'Usuario no activo');
+  intentos.delete(e.clave);
+  res.json({ estado: 'OK', ...sesion(u) });
+});
+
+function resolverEspera(s, permitido, codigo) {
+  if (!s) return;  // UID no registrado: no tiene dueño, no resuelve ninguna espera
+  const now = Date.now();
+  for (const e of esperas.values()) {
+    if (e.idUsuario === s.id_usuario && e.estado === 'ESPERANDO' && e.vence >= now) {
+      Object.assign(e, { estado: permitido ? 'OK' : 'DENEGADO', tipo: s.tipo, uid: codigo });
+    }
+  }
+}
 
 // --- NodeMCU ---
 app.post('/dispositivo/acceso', dispositivo, async (req, res) => {
   const codigo = uid(req.body?.uid);
   const [[s]] = await db.query(
-    `SELECT s.id_sensor, s.id_usuario, s.estado, u.estado AS estado_usuario, u.nombre
+    `SELECT s.id_sensor, s.id_usuario, s.estado, s.tipo, u.estado AS estado_usuario, u.nombre
        FROM sensores s JOIN usuarios u ON u.id_usuario = s.id_usuario WHERE s.codigo_sensor = ?`, [codigo]);
   const permitido = !!s && s.estado === 'ACTIVO' && s.estado_usuario === 'ACTIVO';
   await db.query(
     'INSERT INTO eventos_acceso (id_sensor, id_usuario, codigo_leido, tipo_evento, resultado) VALUES (?,?,?,?,?)',
     [s?.id_sensor ?? null, s?.id_usuario ?? null, codigo,
       permitido ? 'ACCESO_VALIDO' : 'ACCESO_RECHAZADO', permitido ? 'PERMITIDO' : 'DENEGADO']);
-  res.json({ permitido, nombre: permitido ? s.nombre : null });
+  resolverEspera(s, permitido, codigo);
+  // tipo: TARJETA / LLAVERO, o null si el UID no está registrado (el NodeMCU lo muestra en el Monitor Serie).
+  res.json({ permitido, tipo: s?.tipo ?? null, nombre: s?.nombre ?? null });
 });
 
 // El NodeMCU llama cada ~1 s: informa el estado real de la barrera y recibe el comando pendiente (una sola vez).
@@ -165,7 +219,9 @@ app.post('/barrera', auth, async (req, res) => {
 
 // --- App: historial (la app hace polling con ?desde_id=<último id visto>) ---
 app.get('/eventos', auth, async (req, res) => {
-  const desde = req.query.desde_id ? idParam(req.query.desde_id) : 0;
+  // 0 = "desde el principio" (es lo que manda la app en su primera carga); idParam no sirve porque exige >= 1.
+  const desde = Number(req.query.desde_id ?? 0);
+  if (!Number.isInteger(desde) || desde < 0) fail(400, 'desde_id inválido');
   const [rows] = await db.query(
     `SELECT e.id_evento, e.fecha_hora, e.tipo_evento, e.resultado, e.codigo_leido,
             u.nombre AS usuario, s.tipo AS tipo_sensor

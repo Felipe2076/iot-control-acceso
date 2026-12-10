@@ -35,6 +35,7 @@
         android:layout_height="wrap_content"
         android:hint="Contraseña"
         android:inputType="textPassword"
+        android:fontFamily="sans-serif"
         android:autofillHints="password" />
 
     <Button
@@ -43,4 +44,22 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
         android:text="Ingresar" />
+
+    <Button
+        android:id="@+id/btnTarjeta"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="💳 Ingresar con tarjeta" />
+
+    <TextView
+        android:id="@+id/txtEstado"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:gravity="center"
+        android:textSize="17sp"
+        android:textStyle="bold"
+        android:visibility="gone"
+        android:accessibilityLiveRegion="polite" />
 </LinearLayout>

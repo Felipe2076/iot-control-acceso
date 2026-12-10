@@ -10,6 +10,9 @@ import android.widget.Toast
 
 fun Activity.toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
 
+/** TARJETA -> "Tarjeta", LLAVERO -> "Llavero"; sin tipo = UID no registrado. */
+fun nombreTipo(tipo: String?) = when (tipo) { "TARJETA" -> "Tarjeta"; "LLAVERO" -> "Llavero"; else -> "No registrado" }
+
 /** Ejecuta [ok] si la API respondió bien; si el token venció vuelve al login; si no, muestra el error. */
 fun Activity.siOk(r: Api.Respuesta, ok: () -> Unit) {
     if (isDestroyed) return

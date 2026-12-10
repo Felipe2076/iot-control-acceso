@@ -130,6 +130,21 @@ flowchart LR
 
 ---
 
+## 5b. Probar el hardware primero (sin WiFi ni AWS)
+
+Antes del programa final, sube **`prueba_hardware/prueba_hardware.ino`**. No necesita `config.h`, WiFi ni el lab encendido. Abre el Monitor Serie a 115200:
+
+| Etapa | Debe pasar | Si no pasa |
+|---|---|---|
+| 1. Aro | Rojo → verde → azul y luego un punto blanco que da la vuelta | Revisa DIN→D2, 5V→VU y GND |
+| 2. Servo | Sube a 90° y vuelve a 0° | Revisa naranjo→D1, rojo→VU y café→GND |
+| 3. RC522 | `OK (version 0x92)` (o 0x91 / 0x88) | `ERROR: no responde`: revisa los 5 cables SPI y el 3V3 |
+| 4. Tarjeta | `Tarjeta UID: A3:1F:09:7C` y un parpadeo verde | Acerca la tarjeta a menos de 3 cm, plana sobre el lector |
+
+Anota los UID de tus tarjetas: son los que vas a registrar en la app. Cuando las 4 etapas funcionen, recién ahí sube el programa final.
+
+---
+
 ## 6. Cargar el programa
 
 1. Abre `nodemcu_acceso/nodemcu_acceso.ino`.
